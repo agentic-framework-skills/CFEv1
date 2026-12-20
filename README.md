@@ -90,6 +90,30 @@ verify extension availability at `INIT`, never assume it.
 
 ---
 
+## Architecture diagram
+
+```text
+ Cron Trigger "* * * * *" (1/min, ≤5/account on Free)
+        │
+        ▼  scheduled(): demultiplex by schedule + kind config
+ ┌──────────────────────────────────────────────────────────────┐
+ │ ORCHESTRATOR (single-flight)                                │
+ │  lease CAS ─▶ reap stale ─▶ readiness ─▶ retries ─▶ emit    │
+ │      (deduplicated signals, ON CONFLICT DO NOTHING)          │
+ └──────────────────────────────────────────────────────────────┘
+        │  D1: event_queue + event_dependencies + event_configs
+        ▼
+ WORKERS (per kind): conditional-UPDATE claim ─▶ dispatch
+        ├─ in-Worker handler (CPU-bounded)  ─▶ write-back
+        ├─ fetch POST ─▶ external handler ─▶ signed callback ─▶ write-back
+        └─ external poller via authenticated claim routes
+        │
+   failed → backoff (evaluator) → queued | dead-letter (DLQ)
+   blocked (prerequisites) → queued only when predecessors succeed
+```
+
+---
+
 ## Requirements
 
 - Any agent capable of loading a system prompt (or the `skills` CLI).
